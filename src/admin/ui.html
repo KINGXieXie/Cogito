@@ -163,7 +163,26 @@ details.advanced-box summary{cursor:pointer;font-weight:650}
 <div class="toast" id="toast"></div>
 <div class="modal-backdrop" id="modalRoot" aria-hidden="true"></div>
 
-<script src="/command-center.js"></script>
+<script src="/command-center.js">
+window.__maintenance = async function (kind) {
+  const el = document.getElementById('maintenanceResult')
+  const set = (t) => { if (el) el.textContent = t }
+  set('处理中…')
+  try {
+    const action = kind === 'selfcheck' ? 'selfcheck' : kind === 'backup' ? 'backup-run' : 'update-check'
+    const r = await fetch('/api/action/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+    const j = await r.json()
+    if (!r.ok) throw Error(j.error || ('HTTP ' + r.status))
+    if (kind === 'selfcheck') {
+      set((j.items || []).map((x) => (x.ok ? '✅ ' : '❌ ') + x.label + '：' + x.detail).join('\n'))
+    } else if (kind === 'backup') {
+      set('已备份：' + j.name + '（' + j.copied + ' 项）\n保留 ' + (j.items || []).length + ' 份，最近：' + (j.lastBackupAt ? new Date(j.lastBackupAt).toLocaleString('zh-CN', { hour12: false }) : '—'))
+    } else {
+      set('当前版本 ' + j.currentVersion + '；' + (j.status === 'available' ? ('发现新版本 ' + j.latestVersion + '\n' + j.url) : j.status === 'ahead' ? '当前比线上新（本地开发版）' : j.status === 'current' ? '已是最新版本' : ('检查失败：' + (j.message || '未知错误'))))
+    }
+  } catch (e) { set('失败：' + e.message) }
+}
+</script>
 <script>
 const PAGES = [
   ['overview','◈  工作台'],
@@ -324,12 +343,19 @@ function pageOverview(){
       '<button class="btn" data-act="risk-reset" style="margin-top:10px">解除暂停</button></section>'
     : ''
   const df = state?.defense
+  const maintenanceCard = '<section class="card" style="margin-bottom:18px"><h2>🧰 自检 / 备份 / 更新</h2>' +
+    '<div class="note">自检检查 Key、OneBot、数据目录、磁盘与最近备份；备份只复制数据文件，不会停机器人；更新检查只读 GitHub 正式标签，不会自动安装。</div>' +
+    '<div class="flexbar" style="margin-top:10px">' +
+    '<button class="btn primary" onclick="window.__maintenance(\'selfcheck\')">运行自检</button>' +
+    '<button class="btn" onclick="window.__maintenance(\'backup\')">立即备份</button>' +
+    '<button class="btn" onclick="window.__maintenance(\'update\')">检查更新</button>' +
+    '</div><div class="mut" id="maintenanceResult" style="margin-top:8px;white-space:pre-wrap"></div></section>'
   const defenseCard = (df && df.recent && df.recent.length)
     ? '<section class="card" style="margin-bottom:18px"><h2>🛡 群内守护</h2><div class="note">' +
       df.recent.slice(-5).reverse().map(e => new Date(e.at).toLocaleString('zh-CN', { hour12: false }) + ' · 群' + e.groupId + ' · QQ' + e.userId + ' · ' + (e.action === 'mute' ? '禁言' : '提醒') + '（第 ' + e.strikes + ' 次）').join('<br>') +
       '</div><button class="btn" data-act="defense-reset" style="margin-top:10px">清空计数</button></section>'
     : ''
-    return alertCard + riskCard + defenseCard + adminCard + `
+    return alertCard + riskCard + defenseCard + maintenanceCard + adminCard + `
   <div class="hero"><span class="hero-status">${dot(b.online === true)} ${accountStatusText(b)}</span>
     <h1>机器人工作台</h1><div class="sub"><span id="updatedAt">${new Date().toLocaleTimeString('zh-CN',{hour12:false})}</span> 更新 · 集中管理运行状态与操作</div></div>
   <div class="note" style="margin:6px 0 12px">${state?.usage?.today ? `今日模型花费 ¥${Number(state.usage.today.cost).toFixed(2)} · ${state.usage.today.calls} 次调用 · 近 7 天 ¥${Number(state.usage.recentCost).toFixed(2)}（本地估算）` : ''}</div>

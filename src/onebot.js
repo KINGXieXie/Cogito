@@ -370,6 +370,17 @@ export class OneBotClient extends EventEmitter {
   }
 
   /** 获取群成员信息（用于拿到群名片/昵称） */
+  pokeGroupMember(groupId, userId, timeoutMs = 8000) {
+    return this.api('group_poke', { group_id: Number(groupId), user_id: Number(userId) }, timeoutMs)
+  }
+
+  pokeFriend(userId, timeoutMs = 8000) {
+    return this.api('friend_poke', { user_id: Number(userId) }, timeoutMs)
+  }
+
+  deleteMessage(messageId, timeoutMs = 8000) {
+    return this.api('delete_msg', { message_id: Number(messageId) }, timeoutMs)
+  }
   getGroupMemberInfo(groupId, userId, timeoutMs = 8000) {
     return this.api('get_group_member_info', { group_id: Number(groupId), user_id: Number(userId), no_cache: false }, timeoutMs)
   }

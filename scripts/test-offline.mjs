@@ -17,6 +17,8 @@ const scripts = [
   'test-reply-analysis.mjs',
   'test-reply-direct.mjs',
   'test-quiet-gate.mjs',
+  'test-maintenance.mjs',
+  'test-poke-actions.mjs',
   'test-reply-shape.mjs',
   'test-chat-appendix.mjs',
   'test-speech-habits.mjs',

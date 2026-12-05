@@ -347,6 +347,17 @@ export function loadConfig() {
     threadSummaryEnabled: String(env.THREAD_SUMMARY_ENABLED ?? '1').toLowerCase() !== '0' && String(env.THREAD_SUMMARY_ENABLED ?? '1').toLowerCase() !== 'false',
     threadSummaryTurns: Math.min(5, Math.max(1, Math.floor(num('THREAD_SUMMARY_TURNS', 2)))),
     // 语气分级（老板/管理/熟人/陌生人）与情绪镜像
+    // 主动戳人 / 拍一拍（被@或私聊时，规则识别"拍我/戳@某人"）
+    pokeActionEnabled: String(env.POKE_ACTION_ENABLED ?? '1').toLowerCase() !== '0' && String(env.POKE_ACTION_ENABLED ?? '1').toLowerCase() !== 'false',
+    pokeActionCooldownMs: Math.max(0, Math.floor(num('POKE_ACTION_COOLDOWN_MS', 30000))),
+    // 联网找表情包：本地库没有时按需搜索，默认关闭（需要网络与复核模型）
+    stickerWebSearchEnabled: String(env.STICKER_WEB_SEARCH ?? '0').toLowerCase() !== '0' && String(env.STICKER_WEB_SEARCH ?? '0').toLowerCase() !== 'false',
+    stickerSearchProvider: env.STICKER_SEARCH_PROVIDER || 'baidu',
+    stickerSearchUrl: env.STICKER_SEARCH_URL || '',
+    stickerSearchKey: env.STICKER_SEARCH_KEY || '',
+    stickerSearchProxy: env.STICKER_SEARCH_PROXY || '',
+    stickerSearchRewrite: String(env.STICKER_SEARCH_REWRITE ?? '1').toLowerCase() !== '0',
+    stickerSearchFilter: String(env.STICKER_SEARCH_FILTER ?? '1').toLowerCase() !== '0',
     toneTiersEnabled: String(env.TONE_TIERS_ENABLED ?? '1').toLowerCase() !== '0' && String(env.TONE_TIERS_ENABLED ?? '1').toLowerCase() !== 'false',
     familiarMinSeen: Math.max(1, Math.floor(num('FAMILIAR_MIN_SEEN', 4))),
     // 被@/私聊时"先想一想"的停顿（毫秒）；0 表示不等

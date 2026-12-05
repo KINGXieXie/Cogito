@@ -1,3 +1,6 @@
+import { createBackup } from '../backup.js'
+import { createSelfCheck } from '../selfcheck.js'
+import { createUpdateChecker } from '../updateCheck.js'
 import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -194,6 +197,11 @@ export function createAdminServer({ config, logger, onebot, memory, chatSettings
   const logFile = path.join(config.logDir || path.join(config.rootDir, 'logs'), 'bot.log')
   const personaDir = config.personaDir || path.join(config.dataDir, 'personas')
   const dailyDir = path.join(config.dataDir, 'daily')
+  const backup = createBackup({ config, logger })
+  let packageVersion = '0.0.0'
+  try { packageVersion = JSON.parse(readFileSync(path.join(config.rootDir, 'package.json'), 'utf8')).version || packageVersion } catch {}
+  const updateChecker = createUpdateChecker({ currentVersion: packageVersion })
+  const selfCheck = createSelfCheck({ config, onebot, backup, logger })
 
   let groupListCache = { at: 0, items: [] }
   let friendListCache = { at: 0, items: [] }
@@ -622,6 +630,13 @@ export function createAdminServer({ config, logger, onebot, memory, chatSettings
   }
 
   const actions = {
+    async 'selfcheck'() { return { ok: true, ...selfCheck() } },
+    async 'backup-run'({ keep = 7 } = {}) {
+      const result = backup.run({ reason: '控制台手动备份', keep })
+      return { ok: true, ...result, items: backup.list(), lastBackupAt: backup.lastBackupAt() }
+    },
+    async 'backup-list'() { return { ok: true, items: backup.list(), lastBackupAt: backup.lastBackupAt() } },
+    async 'update-check'() { return { ok: true, ...(await updateChecker.check({ force: true })) } },
     async 'set-config-batch'(payload) {
       const patch = payload?.patch && typeof payload.patch === 'object' && !Array.isArray(payload.patch) ? payload.patch : {}
       const entries = Object.entries(patch)

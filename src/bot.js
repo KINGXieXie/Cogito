@@ -27,6 +27,9 @@ import { applyMentions } from './mentions.js'
 import { shouldDopeyJoke, dopeyHint } from './dopeyJoke.js'
 import { checkAnswer, tooSimilar } from './replyCheck.js'
 import { createThreadTracker } from './threadSummary.js'
+import { createPokeActions } from './pokeActions.js'
+import { findWebSticker } from './webSticker.js'
+import { userAsksForSticker } from './stickerSend.js'
 import { classifyTier, detectEmotion, toneHint } from './toneTiers.js'
 import { createStickerScheduler } from './stickerScheduler.js'
 import { guardExclusiveNickname } from './nameGuard.js'
@@ -357,6 +360,7 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
   })
   const lastProactive = new Map() // 白名单群主动搭话冷却：groupId -> 上次时间戳
   const lastReplyText = new Map() // 会话 -> { text, at }：复读检测用
+  const pokeActions = createPokeActions({ onebot, config, logger })
   const threadTracker = createThreadTracker({ maxTurns: config.threadSummaryTurns || 2 })
   const seenUsers = new Map() // 会话 -> Map(userId -> 发言次数)：语气分级用
   const lastBookJoin = new Map() // 书籍/文学话题主动接话冷却：groupId -> 上次时间戳
@@ -891,7 +895,25 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
       if (config.stickerEnabled && stickers.length && !isPrivate && parsed.text) {
         topicTracker.observe({ chatKey: `g${groupId}`, text: parsed.text, userId: evt.user_id, items: stickers })
       }
-      if (quietNow) {
+      if (pokeActions && parsed.text && /拍|戳/u.test(parsed.text) && (parsed.atBot || isPrivate)) {
+        const pokeResult = await pokeActions.handle(evt, parsed, { atBot: parsed.atBot, quotedRaw: null })
+        if (pokeResult) {
+          if (pokeResult.text) await sendTo(evt, pokeResult.text)
+          return
+        }
+      }
+      // 联网找表情包：只在明确"要表情包/要图"时尝试，且要过复核模型；失败静默走普通回复
+      if (config.stickerWebSearchEnabled && parsed.text && (parsed.atBot || isPrivate) && userAsksForSticker(parsed.text)) {
+        try {
+          const img = await findWebSticker({ text: parsed.text, config, llm, vision: visionLLM, current: () => replyStillCurrent(onebot, evt), logger })
+          const b64 = String(img?.dataUrl || '').split(',')[1]
+          if (b64) {
+            await sendTo(evt, `[CQ:image,file=base64://${b64}]`)
+            logger.info('[表情包] 联网找图已发送')
+            return
+          }
+        } catch (err) { logger.info(`[表情包] 联网找图未发送：${err.message}`) }
+      }      if (quietNow) {
         if (parsed.text) {
           const name = evt.sender?.card || evt.sender?.nickname || String(evt.user_id)
           memory.push(quietKey, 'user', isPrivate ? parsed.text : `【${name}】${parsed.text}`,

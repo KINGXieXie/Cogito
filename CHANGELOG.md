@@ -1,5 +1,12 @@
 # 更新日志
 
+## 2.33.0 — 2026-12-05
+
+- 新增「主动戳人」：群里被 @ / 私聊说「拍我 / 戳我 / 帮我戳@某人」时，规则识别目标并调用 `group_poke` / `friend_poke`；只取真实 @、引用作者或唯一昵称，有 30 秒冷却，不额外花模型调用。
+- 移植联网表情包搜索（`imageSearch` + `webSticker`）：明确索图且本地没有时按 Bing/百度/360 搜索、下载并按文件头校验，需复核模型通过才发送；失败静默退回普通回复。由 `STICKER_WEB_SEARCH` 控制（默认开，`STICKER_SEARCH_PROVIDER=baidu`）。
+- 控制台新增「自检 / 备份 / 更新」卡片：自检 Key、OneBot、数据目录、磁盘与最近备份；备份数据文件到 `data/backups`（不停机器人）；更新检查只读 GitHub 正式标签，不自动安装。新增动作 `selfcheck`、`backup-run`、`backup-list`、`update-check`。
+- 新增回归 `test-poke-actions.mjs`、`test-maintenance.mjs`。
+- 暂未移植：表情包学习（stickerLearn 两阶段打标）、撤回本人消息、按长度的输入状态。
 ## 2.32.0 — 2026-12-05
 
 - 对齐上游修复：`shapeReply` 不再按字数预算裁剪正文、也不再补"…"。预算只作为生成目标，发送层只整理分行/合并（保留完整句子）。之前会把"唔…累的话，先坐下歇会儿"砍成半句，正是"逻辑不清晰、像断线"的来源。
