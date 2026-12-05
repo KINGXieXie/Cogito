@@ -28,6 +28,8 @@ import { shouldDopeyJoke, dopeyHint } from './dopeyJoke.js'
 import { checkAnswer, tooSimilar } from './replyCheck.js'
 import { createThreadTracker } from './threadSummary.js'
 import { createPokeActions } from './pokeActions.js'
+import { createStickerLearner } from './stickerLearn.js'
+import { canRecall } from './recallAction.js'
 import { findWebSticker } from './webSticker.js'
 import { userAsksForSticker } from './stickerSend.js'
 import { classifyTier, detectEmotion, toneHint } from './toneTiers.js'
@@ -361,6 +363,8 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
   const lastProactive = new Map() // 白名单群主动搭话冷却：groupId -> 上次时间戳
   const lastReplyText = new Map() // 会话 -> { text, at }：复读检测用
   const pokeActions = createPokeActions({ onebot, config, logger })
+  const stickerLearner = createStickerLearner({ config, logger, visionLLM, onebot, dataDir: config.dataDir })
+  const webStickerCache = new Map() // 同一句索图 24 小时内复用，避免重复搜索/下载
   const threadTracker = createThreadTracker({ maxTurns: config.threadSummaryTurns || 2 })
   const seenUsers = new Map() // 会话 -> Map(userId -> 发言次数)：语气分级用
   const lastBookJoin = new Map() // 书籍/文学话题主动接话冷却：groupId -> 上次时间戳
@@ -895,6 +899,53 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
       if (config.stickerEnabled && stickers.length && !isPrivate && parsed.text) {
         topicTracker.observe({ chatKey: `g${groupId}`, text: parsed.text, userId: evt.user_id, items: stickers })
       }
+      // 安静时段在撤回/戳人/联网找图/学习之前就结束，避免任何互动出口绕过
+      if (quietNow) {
+        if (parsed.text) {
+          const name = evt.sender?.card || evt.sender?.nickname || String(evt.user_id)
+          memory.push(quietKey, 'user', isPrivate ? parsed.text : `【${name}】${parsed.text}`,
+            { time: messageTime(evt) ?? Date.now(), messageId: evt.message_id, userId: evt.user_id, senderName: name })
+        }
+        const last = lastQuietNote.get(quietKey) || 0
+        if (Date.now() - last > 30 * 60_000) {
+          lastQuietNote.set(quietKey, Date.now())
+          logger.info(`[安静时段] ${quietKey} 只存档：不回复、不执行指令、不守护、不盯人`)
+        }
+        await repeatTask
+        return
+      }
+      // 帮你撤回：必须"引用原消息 + 被@/引用机器人"，执行前核对作者与权限，失败不重试
+      if (config.recallActionEnabled && !isPrivate && parsed.text && /撤回|删掉|收回|删除/.test(parsed.text) && parsed.atBot) {
+        const earlyQuoted = parsed.replyId ? await quotedMessages.resolve(evt, parsed.replyId) : null
+        if (!earlyQuoted) {
+          await sendTo(evt, '要撤回哪一条呀？用你的下一条消息引用那条原消息再 @ 我一次就好～')
+          return
+        }
+        const author = earlyQuoted.authorId ?? earlyQuoted.sender?.user_id ?? earlyQuoted.user_id
+        let botIsGroupAdmin = false
+        try {
+          const selfMember = await onebot.getGroupMemberInfo(groupId, onebot.selfId, 5000)
+          botIsGroupAdmin = ['owner', 'admin'].includes(selfMember?.role)
+        } catch { /* 查不到按无权限处理 */ }
+        const verdict = canRecall({
+          quotedAuthor: author, requester: evt.user_id, senderRole: evt.sender?.role || 'member',
+          botIsGroupAdmin, requesterIsBotAdmin: hasAdmins(config.adminUsers) && isBotAdmin(evt.user_id, config.adminUsers),
+        })
+        if (!verdict.ok) {
+          await sendTo(evt, verdict.reason + '。')
+          return
+        }
+        const targetId = earlyQuoted.message_id ?? parsed.replyId
+        try {
+          await onebot.deleteMessage(targetId)
+          logger.info(`[撤回] 群 ${groupId}，申请者 ${evt.user_id}，消息 ${targetId}`)
+          await sendTo(evt, '好哒，帮你把那条消息收回啦～')
+        } catch (err) {
+          logger.warn(`[撤回] 失败（不重试）：${err.message}`)
+          await sendTo(evt, '这次没能撤成功，可能是权限或时间限制；请先在 QQ 看一眼，我不会自动重试喔～')
+        }
+        return
+      }
       if (pokeActions && parsed.text && /拍|戳/u.test(parsed.text) && (parsed.atBot || isPrivate)) {
         const pokeResult = await pokeActions.handle(evt, parsed, { atBot: parsed.atBot, quotedRaw: null })
         if (pokeResult) {
@@ -913,19 +964,12 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
             return
           }
         } catch (err) { logger.info(`[表情包] 联网找图未发送：${err.message}`) }
-      }      if (quietNow) {
-        if (parsed.text) {
-          const name = evt.sender?.card || evt.sender?.nickname || String(evt.user_id)
-          memory.push(quietKey, 'user', isPrivate ? parsed.text : `【${name}】${parsed.text}`,
-            { time: messageTime(evt) ?? Date.now(), messageId: evt.message_id, userId: evt.user_id, senderName: name })
-        }
-        const last = lastQuietNote.get(quietKey) || 0
-        if (Date.now() - last > 30 * 60_000) {
-          lastQuietNote.set(quietKey, Date.now())
-          logger.info(`[安静时段] ${quietKey} 只存档：不回复、不执行指令、不守护、不盯人`)
-        }
-        await repeatTask
-        return
+      }
+      // 群表情包学习：只学指定群，且必须"是表情包 + 符合人设"；私聊永不学习
+      if (!isPrivate && parsed.images?.length && stickerLearner?.allowed(`g${groupId}`)) {
+        const name = evt.sender?.card || evt.sender?.nickname || String(evt.user_id)
+        stickerLearner.learn({ images: parsed.images, chatKey: `g${groupId}`, senderName: name, text: parsed.text })
+          .catch((err) => logger.warn(`[表情包学习] 异常：${err.message}`))
       }
       // 群内守护：有人针对主人辱骂时先维护、再犯禁言（命中后本条不再走普通回复）
       if (defense && !isPrivate && evt.message_type === 'group' && parsed.text) {

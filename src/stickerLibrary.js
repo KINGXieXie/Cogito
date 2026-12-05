@@ -101,7 +101,7 @@ export function saveSticker({ dataDir, name, data, tag, logger }) {
   return { name: finalName, tag: manifest[finalName].tag, desc: manifest[finalName].desc, size: buf.length }
 }
 
-export function updateSticker({ dataDir, name, tag, desc, keywords, allowStandalone, weight, logger }) {
+export function updateSticker({ dataDir, name, tag, desc, keywords, allowStandalone, weight, meta = {}, logger }) {
   const safe = safeName(name)
   if (!safe) throw Error('文件名不合法')
   if (!existsSync(path.join(stickerDir(dataDir), safe))) throw Error('这张图不存在（可能已被删除）')
@@ -116,6 +116,7 @@ export function updateSticker({ dataDir, name, tag, desc, keywords, allowStandal
     ...(kw ? { keywords: kw.map((s) => String(s).trim()).filter(Boolean).slice(0, 30) } : (prev.keywords ? { keywords: prev.keywords } : {})),
     allowStandalone: allowStandalone === undefined ? (prev.allowStandalone !== false) : Boolean(allowStandalone),
     weight: Math.max(0.1, Math.min(5, Number(weight ?? prev.weight) || 1)),
+    ...(meta && typeof meta === 'object' ? meta : {}),
   }
   writeManifest(dataDir, manifest)
   logger?.info?.(`[表情包] 更新：${safe} → 标签 ${manifest[safe].tag}，关键词 ${(manifest[safe].keywords || []).length} 个`)

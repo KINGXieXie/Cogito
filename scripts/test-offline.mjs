@@ -18,6 +18,8 @@ const scripts = [
   'test-reply-direct.mjs',
   'test-quiet-gate.mjs',
   'test-maintenance.mjs',
+  'test-sticker-learn.mjs',
+  'test-recall.mjs',
   'test-poke-actions.mjs',
   'test-reply-shape.mjs',
   'test-chat-appendix.mjs',

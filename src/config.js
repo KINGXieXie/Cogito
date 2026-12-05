@@ -351,6 +351,11 @@ export function loadConfig() {
     pokeActionEnabled: String(env.POKE_ACTION_ENABLED ?? '1').toLowerCase() !== '0' && String(env.POKE_ACTION_ENABLED ?? '1').toLowerCase() !== 'false',
     pokeActionCooldownMs: Math.max(0, Math.floor(num('POKE_ACTION_COOLDOWN_MS', 30000))),
     // 联网找表情包：本地库没有时按需搜索，默认关闭（需要网络与复核模型）
+    // 表情包学习：只学指定群、必须同时"是表情包"且"符合人设"
+    stickerLearnEnabled: String(env.STICKER_LEARN_ENABLED ?? '0').toLowerCase() !== '0' && String(env.STICKER_LEARN_ENABLED ?? '0').toLowerCase() !== 'false',
+    stickerLearnGroups: new Set(String(env.STICKER_LEARN_GROUPS || '').split(',').map(s => Number(s.trim())).filter(Boolean)),
+    stickerLearnPerHour: Math.max(0, Math.floor(num('STICKER_LEARN_PER_HOUR', 6))),
+    recallActionEnabled: String(env.RECALL_ACTION_ENABLED ?? '1').toLowerCase() !== '0',
     stickerWebSearchEnabled: String(env.STICKER_WEB_SEARCH ?? '0').toLowerCase() !== '0' && String(env.STICKER_WEB_SEARCH ?? '0').toLowerCase() !== 'false',
     stickerSearchProvider: env.STICKER_SEARCH_PROVIDER || 'baidu',
     stickerSearchUrl: env.STICKER_SEARCH_URL || '',
