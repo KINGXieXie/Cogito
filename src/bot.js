@@ -365,6 +365,7 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
   const pokeActions = createPokeActions({ onebot, config, logger })
   const stickerLearner = createStickerLearner({ config, logger, visionLLM, onebot, dataDir: config.dataDir })
   const webStickerCache = new Map() // 同一句索图 24 小时内复用，避免重复搜索/下载
+  const webStickerFailures = new Map() // 失败原因 -> 次数（本次启动，只用于日志统计）
   const threadTracker = createThreadTracker({ maxTurns: config.threadSummaryTurns || 2 })
   const seenUsers = new Map() // 会话 -> Map(userId -> 发言次数)：语气分级用
   const lastBookJoin = new Map() // 书籍/文学话题主动接话冷却：groupId -> 上次时间戳
@@ -953,17 +954,45 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
           return
         }
       }
-      // 联网找表情包：只在明确"要表情包/要图"时尝试，且要过复核模型；失败静默走普通回复
+      // 联网找表情包：明确索图时；24 小时缓存 + data/sticker-blacklist.json 黑名单 + 失败统计
       if (config.stickerWebSearchEnabled && parsed.text && (parsed.atBot || isPrivate) && userAsksForSticker(parsed.text)) {
+        const cacheKey = parsed.text.replace(/\s+/g, '').slice(0, 40)
+        const hit = webStickerCache.get(cacheKey)
+        if (hit && Date.now() - hit.at < 24 * 3600_000) {
+          const cachedB64 = String(hit.image?.dataUrl || '').split(',')[1]
+          if (cachedB64) {
+            await sendTo(evt, `[CQ:image,file=base64://${cachedB64}]`)
+            logger.info('[表情包] 联网找图命中 24 小时缓存')
+            return
+          }
+        }
         try {
-          const img = await findWebSticker({ text: parsed.text, config, llm, vision: visionLLM, current: () => replyStillCurrent(onebot, evt), logger })
+          let blocked = new Set()
+          try {
+            const raw = JSON.parse(readFileSync(path.join(config.dataDir || 'data', 'sticker-blacklist.json'), 'utf8'))
+            if (Array.isArray(raw)) blocked = new Set(raw.map(String))
+          } catch { /* 没有黑名单文件 */ }
+          const img = await findWebSticker({
+            text: parsed.text, config, llm, vision: visionLLM,
+            current: () => replyStillCurrent(onebot, evt),
+            isBlocked: (hash) => blocked.has(String(hash)),
+            logger,
+          })
           const b64 = String(img?.dataUrl || '').split(',')[1]
           if (b64) {
+            if (img?.hash) {
+              webStickerCache.set(cacheKey, { image: img, at: Date.now() })
+              if (webStickerCache.size > 200) webStickerCache.delete(webStickerCache.keys().next().value)
+            }
             await sendTo(evt, `[CQ:image,file=base64://${b64}]`)
             logger.info('[表情包] 联网找图已发送')
             return
           }
-        } catch (err) { logger.info(`[表情包] 联网找图未发送：${err.message}`) }
+        } catch (err) {
+          const reason = String(err.message || '未知').slice(0, 70)
+          webStickerFailures.set(reason, (webStickerFailures.get(reason) || 0) + 1)
+          logger.info(`[表情包] 联网找图未发送：${reason}（本次启动第 ${webStickerFailures.get(reason)} 次）`)
+        }
       }
       // 群表情包学习：只学指定群，且必须"是表情包 + 符合人设"；私聊永不学习
       if (!isPrivate && parsed.images?.length && stickerLearner?.allowed(`g${groupId}`)) {
