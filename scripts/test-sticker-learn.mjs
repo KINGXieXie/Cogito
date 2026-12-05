@@ -43,7 +43,7 @@ try {
   assert.equal(await bad.learn({ images: [{ url: 'https://example.com/b.png' }], chatKey: 'g1128218901', senderName: '甲', text: 'x' }), null)
   assert.equal(Object.keys(readManifest(dir)).length, 1, '不应新增')
 
-  // 4) 私聊不学
+  // 3b) 不安全/不雅图 → 不学\n  const unsafe = createStickerLearner({ config, logger, visionLLM: makeVision({ isSticker: true, safe: false, fitsPersona: true, tag: '卖萌' }), dataDir: dir, fetchImpl })\n  assert.equal(await unsafe.learn({ images: [{ url: 'https://example.com/e.png' }], chatKey: 'g1128218901', senderName: '甲', text: 'x' }), null)\n  assert.equal(Object.keys(readManifest(dir)).length, 1, '不雅图不应入库')\n\n  // 4) 私聊不学
   assert.equal(await learner.learn({ images: [{ url: 'https://example.com/c.png' }], chatKey: 'p12345', senderName: '甲', text: 'x' }), null)
 
   // 5) 非指定群不学

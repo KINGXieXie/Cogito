@@ -19,6 +19,7 @@ const scripts = [
   'test-quiet-gate.mjs',
   'test-maintenance.mjs',
   'test-sticker-learn.mjs',
+  'test-content-boundary.mjs',
   'test-recall.mjs',
   'test-poke-actions.mjs',
   'test-reply-shape.mjs',

@@ -5,7 +5,7 @@ import { DEFAULT_TOPIC_KEYWORDS } from './stickers.js'
 const MAX_BYTES = 2 * 1024 * 1024
 const TAGS = Object.keys(DEFAULT_TOPIC_KEYWORDS)
 const json = (raw) => { try { return JSON.parse(/\{[\s\S]*\}/.exec(String(raw || ''))?.[0] || '') } catch { return null } }
-const PERSONA_ASK = `只输出JSON：{"isSticker":true/false,"fitsPersona":true/false,"tag":"标签","keywords":["关键词"],"desc":"一句用法"}`
+const PERSONA_ASK = `只输出JSON：{"isSticker":true/false,"safe":true/false,"fitsPersona":true/false,"tag":"标签","keywords":["关键词"],"desc":"一句用法"}。露骨、性暗示、裸露、血腥、暴力、违法、侮辱性内容一律 safe=false。`
 
 /**
  * 群表情包学习：只学指定群，且必须同时满足"是聊天表情包"和"符合她的人设"。
