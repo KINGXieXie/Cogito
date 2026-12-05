@@ -14,6 +14,7 @@ import { SUMMARY_RE, CLEAR_RE, HELP_RE } from './commandCenter.js'
 import { resetConversationMemory, prepareSessionPersona, sessionPersona, sameSessionPersona } from './conversationSessions.js'
 import { expandForwardRecords } from './forwardRecords.js'
 import { createQuotedMessageResolver } from './quotedMessage.js'
+import { createCodexRemote } from './codexRemote.js'
 import { renderFacesToCq } from './qqFace.js'
 import { limitDecorationLines, hasDecoration, typingDelay, typingDelayForLength, thinkDelayMs, isQuietHour } from './humanize.js'
 import { measureText, backlogLength, planReply, shapeReply, shapeHint, decorationHint, ensureDecoration, pickDecorationKind, asksForAnalysis, asksForQuestion } from './replyShape.js'
@@ -332,6 +333,15 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
     ...(visionLLM?.knowledgeVersion ? [visionLLM.knowledgeVersion] : [])])
   const failedRecently = new Map() // 私聊报错提示限频：key -> 上次提示时间戳
   const stickerLog = new Map() // 表情包发送记录：key -> 最近发送时间戳数组（冷却 + 每小时上限）
+  // 远程 codex 指令（只认主人私聊；安全边界见 codexRemote.js 顶部）
+  const codexRemote = createCodexRemote({
+    // 测试/旧入口可能没传 dataDir：退回当前目录下的 data，避免 createBot 直接崩
+    file: path.join(config.dataDir || 'data', 'codex-remote.json'),
+    logFile: path.join(config.dataDir || 'data', 'codex-remote.log'),
+    logger,
+    ownerId: config.ownerUserId,
+  })
+  codexRemote.load()
   // 话题触发与独立调度：表情包不依附回复，按群里在聊的话题决定
   const topicTracker = createTopicTracker({ windowMs: config.stickerTopicWindowMs })
   const stickerScheduler = createStickerScheduler({
@@ -358,6 +368,8 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
   const lastIdCheck = new Map()
   // 静音群上次打日志的时间：groupId -> 时间戳（每群每 30 分钟最多一条，别刷屏）
   const lastMuteNote = new Map()
+  // 安静时段上次打日志的时间：会话 key -> 时间戳
+  const lastQuietNote = new Map()
   // 手动群总结指令：格式见 SUMMARY_CMD_RE
   const summaryCmdRe = SUMMARY_CMD_RE
   let repeatSession = onebot.messageTimeline?.session
@@ -741,6 +753,11 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
 
       const groupId = evt.group_id
       const key = groupId ? `g${groupId}` : `p${evt.user_id}`
+      // 安静时段连拍一拍也停：半夜被戳一下还回，是最明显的机器人特征之一。
+      if (config.quietHoursBlockAll !== false && isQuietHour(chatSettings?.get?.(key)?.quietHours ?? config.quietHours)) {
+        logger.info(`[安静时段] 忽略拍一拍 ${key}`)
+        return
+      }
       const context={isPrivate:!groupId,groupId,userId:evt.user_id,event:'poke',direct:true,text:'拍一拍'}
       if (commandCenter ? !commandCenter.allows('poke',context) : !config.pokeEnabled) return
       if (evt.time && Date.now()-Number(evt.time)*1000>LIVE_MESSAGE_MAX_AGE_MS) return
@@ -851,12 +868,42 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
       }
 
       const parsed = parseMessage(evt.message ?? evt.raw_message, onebot.selfId)
+      // 安静时段：在指令、守护、盯人这些独立出口之前统一判定一次。
+      // 以前只有 decideReply 挡普通回复，/群总结、自定义指令、群内守护会绕过——
+      // 半夜被骂还会自动禁言，比"秒回"更像机器人。
+      const quietKey = isPrivate ? `p${evt.user_id}` : `g${groupId}`
+      const quietSpec = chatSettings?.get?.(quietKey)?.quietHours
+      const quietNow = config.quietHoursBlockAll !== false && isQuietHour(quietSpec ?? config.quietHours)
+
+      // 远程 codex：只认主人私聊，命中即结束（安全边界见 codexRemote.js）
+      if (!quietNow && isPrivate && parsed.text) {
+        const handled = await codexRemote.handle({
+          evt,
+          parsed,
+          send: (msg) => onebot.sendPrivate(evt.user_id, msg),
+        }).catch((e) => { logger.error(`[codex] 处理异常：${e?.stack || e}`); return false })
+        if (handled) { await repeatTask; return }
+      }
 
       // 每日总结：实时捕获群消息（在回复策略之前，未回复的消息也要记）
       dailySummary?.capture(evt, parsed)
       // 表情包话题观察：不管回不回复，先记下群里在聊什么（供独立调度使用）
       if (config.stickerEnabled && stickers.length && !isPrivate && parsed.text) {
         topicTracker.observe({ chatKey: `g${groupId}`, text: parsed.text, userId: evt.user_id, items: stickers })
+      }
+      if (quietNow) {
+        if (parsed.text) {
+          const name = evt.sender?.card || evt.sender?.nickname || String(evt.user_id)
+          memory.push(quietKey, 'user', isPrivate ? parsed.text : `【${name}】${parsed.text}`,
+            { time: messageTime(evt) ?? Date.now(), messageId: evt.message_id, userId: evt.user_id, senderName: name })
+        }
+        const last = lastQuietNote.get(quietKey) || 0
+        if (Date.now() - last > 30 * 60_000) {
+          lastQuietNote.set(quietKey, Date.now())
+          logger.info(`[安静时段] ${quietKey} 只存档：不回复、不执行指令、不守护、不盯人`)
+        }
+        await repeatTask
+        return
       }
       // 群内守护：有人针对主人辱骂时先维护、再犯禁言（命中后本条不再走普通回复）
       if (defense && !isPrivate && evt.message_type === 'group' && parsed.text) {

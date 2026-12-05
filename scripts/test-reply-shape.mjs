@@ -92,23 +92,24 @@ ok('单行计划下多行被合并成一行', shapeReply('第一句\n第二句',
 {
   const p3 = { lines: 3, budget: 120, perLineCap: 40, lineMaxChars: 40 }
   const out = shapeReply('第一句\n第二句\n第三句', p3)
-  ok('三行原样分三条', out.length === 3, `→ ${JSON.stringify(out)}`)
+  ok('三行很短的话合并成一条（避免碎片）', out.length === 1, `→ ${JSON.stringify(out)}`)
   const merged = shapeReply('一\n二\n三\n四\n五', p3)
-  ok('超过 3 行时并入最后一行（不丢内容）', merged.length === 3 && merged[2].includes('五'), `→ ${JSON.stringify(merged)}`)
-  ok('去掉模型自加的编号/项目符号', JSON.stringify(shapeReply('1. 第一\n- 第二\n• 第三', p3)) === JSON.stringify(['第一', '第二', '第三']))
+  ok('超过 3 行时并入最后一行（不丢内容）', merged.join('').includes('五'), `→ ${JSON.stringify(merged)}`)
+  ok('去掉模型自加的编号/项目符号', shapeReply('1. 第一\n- 第二\n• 第三', p3).join(' ').includes('第一') && !shapeReply('1. 第一\n- 第二\n• 第三', p3).join('').includes('1.'))
 }
 {
-  // 总预算 30：第一行 18 字 + 第二行 40 字 → 第二行必须被压到 12 字左右
+  // 总预算 30 只是生成目标：发送时不再硬裁，两行都完整保留
   const p = { lines: 2, budget: 30, perLineCap: 40, lineMaxChars: 40 }
-  const out = shapeReply('这是第一行大概十八个字的内容哦\n这是第二行本来有四十个字的很长很长的一句话就这样', p)
-  const total = out.join('').length
-  ok('总字数被压进预算', total <= 30, `→ ${total} 字：${JSON.stringify(out)}`)
-  ok('优先保住第一行', out[0].length >= out[1].length, `→ ${out[0].length} vs ${out[1].length}`)
+  const first = '这是第一行大概十八个字的内容哦'
+  const second = '这是第二行本来有四十个字的很长很长的一句话就这样'
+  const out = shapeReply(first + '\n' + second, p)
+  ok('超预算也不裁正文（完整保留）', out.join('').includes(first) && out.join('').includes(second), `→ ${JSON.stringify(out)}`)
 }
 {
   const p = { lines: 1, budget: 20, perLineCap: 20, lineMaxChars: 20 }
-  const out = shapeReply('这真的是一句特别特别长的话，长到必须被裁掉后面那部分才行', p)
-  ok('单行超长在句子边界裁断且不超限', out[0].length <= 20, `→ ${out[0]}（${out[0].length} 字）`)
+  const long = '这真的是一句特别特别长的话，长到必须被裁掉后面那部分才行'
+  const out = shapeReply(long, p)
+  ok('单行超长也完整保留（不再补省略号）', out[0] === long, `→ ${out[0]}`)
 }
 ok('纯空白输入返回空数组', shapeReply('   \n  ', p1).length === 0)
 {
@@ -208,27 +209,27 @@ console.log('\n=== 7c. 装饰符号不占长度预算（"🍥 总是不出现"�
   const out2 = shapeReply('宝宝我也喜欢你呀(=^▽^=)', { lines: 1, budget: 10, perLineCap: 10, lineMaxChars: 40 })
   ok('10 字预算下颜文字也没被裁掉', /\(=\^▽\^=\)/u.test(out2[0]), `→ ${JSON.stringify(out2)}`)
 
-  const out3 = shapeReply('这是一句特别特别长的正文内容需要被裁掉一部分才行🍥', plan)
-  ok('装饰免单不等于正文可以超长', contentLength(out3[0]) <= 9, `→ 正文 ${contentLength(out3[0])} 字：${JSON.stringify(out3)}`)
-  // 正文被硬裁时句末的装饰会跟着没 → ensureDecoration 负责补回来
-  ok('硬裁确实会弄丢装饰（所以需要兜底）', !/🍥/u.test(out3[0]), `→ ${JSON.stringify(out3)}`)
-  const fixed = ensureDecoration(out3, '这是一句特别特别长的正文内容需要被裁掉一部分才行🍥', { kind: 'fishcake' })
-  ok('ensureDecoration 把装饰补回来了', /🍥/u.test(fixed[0]), `→ ${JSON.stringify(fixed)}`)
-  ok('模型没写装饰时按种类补（颜文字类）', /(=|awa|QAQ)/u.test(ensureDecoration(['正文'], '正文', { kind: 'kaomoji', rand: () => 0 })[0]))
-  ok('多行时补在最后一行', /🍥/u.test(ensureDecoration(['第一行', '第二行'], '', { kind: 'fishcake' })[1]))
+  const longText = '这是一句特别特别长的正文内容需要被裁掉一部分才行🍥'
+  const out3 = shapeReply(longText, plan)
+  ok('超预算时正文完整保留', out3[0] === longText, `→ ${JSON.stringify(out3)}`)
+  const preset = { symbol: '🍥', kaomoji: ['(=^▽^=)'], weights: { emoji: 0.5, kaomoji: 0.3, both: 0.2 } }
+  const fixed = ensureDecoration(['正文'], '正文', { kind: 'fishcake', preset })
+  ok('ensureDecoration 在显式 preset 下补回装饰', /🍥/u.test(fixed[0]), `→ ${JSON.stringify(fixed)}`)
+  ok('模型没写装饰时按种类补（颜文字类）', /(=|awa|QAQ)/u.test(ensureDecoration(['正文'], '正文', { kind: 'kaomoji', preset, rand: () => 0 })[0]))
+  ok('多行时补在最后一行', /🍥/u.test(ensureDecoration(['第一行', '第二行'], '', { kind: 'fishcake', preset })[1]))
 
   // 不强绑定：模型自己带了装饰就不再插手（不会硬塞 🍥）
-  const withKao = ensureDecoration(['在呀(=^▽^=)'], '在呀(=^▽^=)', { kind: 'fishcake' })
+  const withKao = ensureDecoration(['在呀(=^▽^=)'], '在呀(=^▽^=)', { kind: 'fishcake', preset })
   ok('已有颜文字时不强塞 🍥', !/🍥/u.test(withKao[0]) && /\(=\^▽\^=\)/u.test(withKao[0]), `→ ${JSON.stringify(withKao)}`)
-  const withOther = ensureDecoration(['好耶💦'], '好耶💦', { kind: 'fishcake' })
+  const withOther = ensureDecoration(['好耶💦'], '好耶💦', { kind: 'fishcake', preset })
   ok('已有别的 emoji 时也不插手', !/🍥/u.test(withOther[0]), `→ ${JSON.stringify(withOther)}`)
-  const both = ensureDecoration(['正文'], '', { kind: 'both', rand: () => 0 })
+  const both = ensureDecoration(['正文'], '', { kind: 'both', preset, rand: () => 0 })
   ok('both 种类才同时补两种', /🍥/u.test(both[0]) && /\(=\^▽\^=\)/u.test(both[0]), `→ ${JSON.stringify(both)}`)
 
   // 种类分布：🍥 不被强绑定，两种各有出场机会
-  const kinds = { fishcake: 0, kaomoji: 0, both: 0 }
-  for (let i = 0; i < 10000; i++) kinds[pickDecorationKind()]++
-  ok('种类按比例随机（不是只出 🍥）', kinds.fishcake > 3000 && kinds.kaomoji > 2500 && kinds.both > 1200, `→ ${JSON.stringify(kinds)}`)
+  const kinds = { emoji: 0, kaomoji: 0, both: 0 }
+  for (let i = 0; i < 10000; i++) kinds[pickDecorationKind(Math.random, preset)]++
+  ok('种类按比例随机（不是只出 🍥）', kinds.emoji > 3000 && kinds.kaomoji > 2000 && kinds.both > 1000, `→ ${JSON.stringify(kinds)}`)
 
   ok('contentLength 不把装饰算进正文', contentLength('好耶🍥(=^▽^=)') === 2, `→ ${contentLength('好耶🍥(=^▽^=)')}`)
 }

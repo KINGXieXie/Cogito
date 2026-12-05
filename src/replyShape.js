@@ -273,10 +273,9 @@ export function splitOneLine(text, maxLines, lineCap) {
 export function shapeReply(raw, plan) {
   const maxLines = Math.max(1, plan?.lines ?? 1)
   const lineCap = Math.max(8, plan?.perLineCap ?? plan?.lineMaxChars ?? 40)
-  const budget = Math.max(4, plan?.budget ?? lineCap)
   const fallback = () => {
     const t = cleanLine(String(raw ?? '').replace(/\s*\n\s*/g, ' '))
-    return t ? [trimTo(t, Math.min(lineCap, budget))] : []
+    return t ? [t] : []
   }
 
   let lines = String(raw ?? '')
@@ -300,9 +299,6 @@ export function shapeReply(raw, plan) {
     const tail = lines.slice(maxLines - 1).join('')
     lines = [...head, tail]
   }
-  // 单行上限：装饰符号不占额度，所以把该行装饰占掉的字符数补回给 trimTo
-  lines = lines.map((s) => trimTo(s, lineCap + decorationChars(s))).filter((s) => s.length > 0)
-  if (lines.length === 0) return fallback()
 
   // 两三条很短的话不必拆开发：一条"在呀，怎么啦"比"在呀。"+"怎么啦。"更像人打字。
   // 判断型提问例外——它要的就是"依据一条、结论一条"。
@@ -310,17 +306,9 @@ export function shapeReply(raw, plan) {
     lines = [lines.join(' ')]
   }
 
-  // 总预算同样只算正文，装饰符号白送（否则短回复里 🍥/颜文字永远第一个被丢掉）
-  let total = contentLength(lines.join(''))
-  // 只超一点点（≤12 字）就不动刀：把"唔…累的话，先坐下歇会儿"裁成"唔…累的话"反而更像机器人。
-  // 真人宁可多说几个字，也不会为了对齐预算把一句话砍断。
-  if (total - budget > 12) {
-    for (let i = lines.length - 1; i >= 0 && total > budget; i--) {
-      const allow = Math.max(4, budget - (total - contentLength(lines[i])))
-      lines[i] = trimTo(lines[i], allow + decorationChars(lines[i]))
-      total = contentLength(lines.join(''))
-    }
-  }
+  // 预算只作为"生成目标"，不再按字数硬裁正文。
+  // 2026-12 对齐上游修复：发送层裁剪会把"唔…累的话，先坐下歇会儿"砍成"唔…累的话"，
+  // 甚至补一个"…"把半句话吊住——这才是"逻辑不清晰/像断线"的来源。
   const out = lines.filter((s) => s && s.trim().length > 0)
   return out.length > 0 ? out : fallback()
 }
@@ -373,16 +361,16 @@ export function shapeHint(plan) {
     // 直接对话（被@/引用/私聊）：先想清楚再答，用 2~3 句完整的话，保持人格语气
     const lo = Math.max(8, Math.round((budget / lines) * 0.5))
     const totalLo = lo * lines
-    return `\n\n【本次回复的形态要求（系统自动生成，绝不要提及它）】对方在 @ 你或直接跟你说话。先想一下他到底在问什么、想要什么，第一句就直接回答或接住，再用 ${lines} 句完整的话补充（不要先感慨、不要复述对方原话）（用换行分隔，系统会每句单独发一条）：每句 ${lo}~${perLine} 字、整体 ${totalLo}~${budget} 字。要回答到点上，给出理由或具体细节，别只丢一句客气话；保持你平时的语气、口癖和反应，别变成答题机器人，也不要编号、列表或复述题目。`
+    return `\n\n【本次回复的形态要求（系统自动生成，绝不要提及它）】对方在 @ 你或直接跟你说话。先想一下他到底在问什么、想要什么，第一句就直接回答或接住，再用 ${lines} 句完整的话补充（不要先感慨、不要复述对方原话）（用换行分隔，系统会每句单独发一条）：每句 ${lo}~${perLine} 字、整体 ${totalLo}~${budget} 字。要回答到点上，给出理由或具体细节，别只丢一句客气话；保持你平时的语气、口癖和反应，别变成答题机器人，也不要编号、列表或复述题目。字数是目标，请完整表达，不要用省略号代替没说完的后文。`
   }
   if (lines <= 1) {
     // 短消息不写成"凑字数"：先接话，再给一个具体的点；没什么可说时一两个字也行。
     // 问句要特别强调"把话说完"：模型看到字数上限会自己写个"……"把句子吊住，读起来断断续续。
     const ask = plan.question ? '这是在问你问题：把话说完整、给出答案，不要用「……」故意吊着或半句就停。' : ''
-    return `\n\n【本次回复的形态要求（系统自动生成，绝不要提及它）】对方这条消息大约 ${targetLen} 字。一行写完就够了（${budget} 字以内）：先直接接住这一句（回答或回应），再给一个具体的点——一个细节、一点自己的判断或情绪；没什么可说的时候，一两个字也行（"在""嗯？"），别为了凑长度加空话。${ask}`
+    return `\n\n【本次回复的形态要求（系统自动生成，绝不要提及它）】对方这条消息大约 ${targetLen} 字。一行写完就够了（${budget} 字以内）：先直接接住这一句（回答或回应），再给一个具体的点——一个细节、一点自己的判断或情绪；没什么可说的时候，一两个字也行（"在""嗯？"），别为了凑长度加空话。字数是目标，请完整表达，不要用省略号代替没说完的后文。${ask}`
   }
   // 关键是给出"目标区间"而不是"上限"：只说上限，模型会理解成"尽量短"，长度就跟不上对方
   const lo = Math.max(4, Math.round((budget / lines) * 0.7))
   const totalLo = lo * lines
-  return `\n\n【本次回复的形态要求（系统自动生成，绝不要提及它）】对方这次说的内容大约 ${targetLen} 字，你的回复长度要和他相当。请分成 ${lines} 行写（用换行分隔），每行 ${lo}~${perLine} 字、整体 ${totalLo}~${budget} 字——这是目标长度，请写满一些，不要只丢一句很短的话。系统会把你每一行单独作为一条消息发出去，所以每一行都要是能独立成立、读起来自然的一句话，不要编号、不要列表符号、不要把某一行写成上一行的续句。`
+  return `\n\n【本次回复的形态要求（系统自动生成，绝不要提及它）】对方这次说的内容大约 ${targetLen} 字，你的回复长度要和他相当。请分成 ${lines} 行写（用换行分隔），每行 ${lo}~${perLine} 字、整体 ${totalLo}~${budget} 字——这是目标长度，请写满一些，不要只丢一句很短的话。系统会把你每一行单独作为一条消息发出去，所以每一行都要是能独立成立、读起来自然的一句话，不要编号、不要列表符号、不要把某一行写成上一行的续句。字数是目标，请完整表达，不要用省略号代替没说完的后文。`
 }
