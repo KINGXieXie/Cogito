@@ -148,6 +148,11 @@ export function loadConfig() {
         .filter((n) => Number.isFinite(n) && n > 0)
     ),
 
+    // 机器人屏蔽名单：这些 QQ / 昵称片段发来的消息完全忽略（不回复、不 +1、不守护、不互动）
+    blockedBotsEnabled: String(env.BLOCK_BOTS ?? '1').toLowerCase() !== '0' && String(env.BLOCK_BOTS ?? '1').toLowerCase() !== 'false',
+    blockedBots: new Set(String(env.BOT_BLOCKLIST ?? '').split(',').map(s => Number(s.trim())).filter(n => Number.isFinite(n) && n > 0)),
+    blockedBotNames: String(env.BOT_BLOCK_NAMES ?? '机器人,bot').split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
+
     deepseekApiKey: String(env.DEEPSEEK_API_KEY ?? '').trim(),
     deepseekBaseUrl: String(env.DEEPSEEK_BASE_URL ?? 'https://api.deepseek.com').replace(/\/+$/, ''),
     deepseekModel: String(env.DEEPSEEK_MODEL ?? 'deepseek-chat'),

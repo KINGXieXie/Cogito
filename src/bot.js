@@ -313,6 +313,22 @@ const LONG_FORM_RE = /背(?:一首|首|诗|课文|一段)|念(?:一首|首诗|�
  * 群聊里消息刷得快，历史窗口又短，模型很容易接着更早的话题回答（答非所问）。
  * 这里明确给出：对方刚说的这句、引用了什么、你上一句是什么，要求先针对这句接。
  */
+/**
+ * 机器人屏蔽名单：QQ 号命中，或昵称/群名片里带"机器人/bot"等片段，就直接忽略。
+ * 用于避免两个机器人互相回复、互相 +1 形成死循环。
+ */
+export function isBlockedBotSender(evt, config) {
+  if (config?.blockedBotsEnabled === false) return false
+  const sender = evt?.sender || {}
+  const id = Number(evt?.user_id)
+  if (config?.blockedBots?.has?.(id)) return true
+  if (sender.is_robot === true || sender.role === 'bot') return true
+  const names = config?.blockedBotNames || []
+  if (!names.length) return false
+  const text = `${sender.card || ''} ${sender.nickname || ''}`.toLowerCase()
+  return names.some((n) => n && text.includes(n))
+}
+
 export function buildFocusNote(history, content, quoted) {
   const list = Array.isArray(history) ? history : []
   const prevBot = [...list].reverse().find((m) => m?.role === 'assistant')
@@ -379,6 +395,7 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
   const lastMuteNote = new Map()
   // 安静时段上次打日志的时间：会话 key -> 时间戳
   const lastQuietNote = new Map()
+  const lastBotBlockNote = new Map() // 屏蔽机器人日志限频：会话 -> 时间戳
   // 手动群总结指令：格式见 SUMMARY_CMD_RE
   const summaryCmdRe = SUMMARY_CMD_RE
   let repeatSession = onebot.messageTimeline?.session
@@ -755,6 +772,7 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
     /** 拍一拍（双击头像）回应：NapCat 以 notice(notify/poke) 事件推送 */
     async handleNotice(evt) {
       if (evt?.notice_type !== 'notify' || evt?.sub_type !== 'poke') return
+      if (isBlockedBotSender(evt, config)) return // 机器人互相拍也忽略
       if (commandCenter && !commandCenter.poke(evt,onebot.selfId)) return
       // 只回应"拍机器人自己"，且忽略机器人自己拍自己
       if (String(evt.target_id) !== String(onebot.selfId)) return
@@ -820,6 +838,16 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
       quotedMessages.remember(evt)
       const isOwn = evt.post_type === 'message_sent' || evt.message_sent_type === 'self' ||
         (onebot.selfId && String(evt.user_id) === String(onebot.selfId))
+      // 屏蔽名单里的机器人：完全忽略（不回复、不 +1、不守护、不互动）
+      if (!isOwn && isBlockedBotSender(evt, config)) {
+        const k = evt.message_type === 'private' ? `p${evt.user_id}` : `g${evt.group_id}`
+        const last = lastBotBlockNote.get(k) || 0
+        if (Date.now() - last > 30 * 60_000) {
+          lastBotBlockNote.set(k, Date.now())
+          logger.info(`[屏蔽机器人] 忽略 ${evt.user_id}（${evt.sender?.card || evt.sender?.nickname || '无昵称'}）`)
+        }
+        return
+      }
       if (!replyStillCurrent(onebot, evt)) {
         if (isOwn) return
         const parsed = parseMessage(evt.message ?? evt.raw_message, onebot.selfId)
