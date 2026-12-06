@@ -20,6 +20,7 @@ const scripts = [
   'test-maintenance.mjs',
   'test-sticker-learn.mjs',
   'test-content-boundary.mjs',
+  'test-sticker-safety.mjs',
   'test-recall.mjs',
   'test-poke-actions.mjs',
   'test-reply-shape.mjs',

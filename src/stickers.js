@@ -9,6 +9,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { isStickerSafe } from './stickerSafety.js'
 
 const IMAGE_RE = /\.(png|jpe?g|gif|webp)$/i
 const MARK_RE = /[\[【]\s*(?:表情包?|sticker)\s*[:：]\s*([^\]】\n]{1,12})\s*[\]】]/gi
@@ -57,6 +58,10 @@ export function loadStickers(dataDir, logger) {
     const base = file.replace(IMAGE_RE, '')
     const meta = manifest[file] || manifest[base] || {}
     const tag = String(meta.tag || meta.name || base.split(/[_\-—\s]/)[0] || base).slice(0, 12)
+    if (!isStickerSafe({ ...meta, tag, desc: meta.desc, keywords: pickKeywords(meta, tag) })) {
+      logger?.warn?.(`[表情包] 安全过滤：跳过「${file}」（标签/描述含不雅词）`)
+      continue
+    }
     items.push({
       file: full,
       name: file,

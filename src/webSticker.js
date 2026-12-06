@@ -1,4 +1,5 @@
 import { buildStickerQuery, collectWebImages } from './imageSearch.js'
+import { unsafeText } from './stickerSafety.js'
 
 /** 独立的搜索/复核流程：不发送消息、不自动入库，调用方最后核验权限与 QQ 回执。 */
 export async function findWebSticker({ text, config, llm, vision, current = () => true, isBlocked = () => false, logger, fetchImpl }) {
@@ -43,6 +44,7 @@ export async function findWebSticker({ text, config, llm, vision, current = () =
       check()
       if (reviewed.has(image.hash) || isBlocked(image.hash)) continue
       reviewed.add(image.hash)
+      if (unsafeText(image.title)) { logger?.info?.('[表情包搜图] 标题含不雅词，跳过'); continue }
       if (config.stickerSearchFilter === false) return image
       try {
         const answer = await reviewer.describeImages(

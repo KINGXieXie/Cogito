@@ -43,7 +43,7 @@ try {
   assert.equal(await bad.learn({ images: [{ url: 'https://example.com/b.png' }], chatKey: 'g1128218901', senderName: '甲', text: 'x' }), null)
   assert.equal(Object.keys(readManifest(dir)).length, 1, '不应新增')
 
-  // 3b) 不安全/不雅图 → 不学\n  const unsafe = createStickerLearner({ config, logger, visionLLM: makeVision({ isSticker: true, safe: false, fitsPersona: true, tag: '卖萌' }), dataDir: dir, fetchImpl })\n  assert.equal(await unsafe.learn({ images: [{ url: 'https://example.com/e.png' }], chatKey: 'g1128218901', senderName: '甲', text: 'x' }), null)\n  assert.equal(Object.keys(readManifest(dir)).length, 1, '不雅图不应入库')\n\n  // 4) 私聊不学
+  // 3b) 不安全/不雅图 → 不学\n  const unsafe = createStickerLearner({ config, logger, visionLLM: makeVision({ isSticker: true, safe: false, fitsPersona: true, tag: '卖萌' }), dataDir: dir, fetchImpl })\n  assert.equal(await unsafe.learn({ images: [{ url: 'https://example.com/e.png' }], chatKey: 'g1128218901', senderName: '甲', text: 'x' }), null)\n  assert.equal(Object.keys(readManifest(dir)).length, 1, '不雅图不应入库')\n\n  // 3c) 模型说安全但文字含不雅词 → 仍拒绝\n  const badText = createStickerLearner({ config, logger, visionLLM: makeVision({ isSticker: true, safe: true, fitsPersona: true, tag: '卖萌', keywords: ['杀杀杀'], desc: '抓狂' }), dataDir: dir, fetchImpl })\n  assert.equal(await badText.learn({ images: [{ url: 'https://example.com/f.png' }], chatKey: 'g1128218901', senderName: '甲', text: 'x' }), null)\n\n  // 4) 私聊不学
   assert.equal(await learner.learn({ images: [{ url: 'https://example.com/c.png' }], chatKey: 'p12345', senderName: '甲', text: 'x' }), null)
 
   // 5) 非指定群不学
