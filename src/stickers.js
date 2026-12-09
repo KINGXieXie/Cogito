@@ -10,6 +10,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { isStickerSafe } from './stickerSafety.js'
+import { TAG_KEYWORDS } from './stickerTags.js'
 
 const IMAGE_RE = /\.(png|jpe?g|gif|webp)$/i
 const MARK_RE = /[\[【]\s*(?:表情包?|sticker)\s*[:：]\s*([^\]】\n]{1,12})\s*[\]】]/gi
@@ -20,19 +21,7 @@ export function stickerDir(dataDir) {
 }
 
 // 常见场景标签的默认关键词：主人不填 keywords 时也能按话题触发
-export const DEFAULT_TOPIC_KEYWORDS = {
-  好奇: ['为什么', '是什么', '怎么回事', '没听过', '不懂', '好奇', '求科普', '真的假的', '啥意思'],
-  拒绝: ['不要', '不行', '不可以', '拒绝', '别让我', '我不干', '不要嘛'],
-  开玩笑: ['开玩笑', '逗你', '玩梗', '笑死', '哈哈哈', '绷不住', '乐死'],
-  委屈: ['傻', '笨', '欺负', '凶我', '骂我', '委屈', '凭什么'],
-  感谢: ['谢谢', '多谢', '感谢', '辛苦了', '帮大忙', '麻烦你'],
-  卖萌: ['可爱', '摸摸', '捏捏', '蹭蹭', '抱抱', '撒娇', '亲亲'],
-  发呆: ['发呆', '走神', '啊？', '突然想到', '愣住'],
-  吃东西: ['吃', '饭', '外卖', '食堂', '夜宵', '零食', '饿', '好吃', '奶茶'],
-  生气: ['生气', '气死', '谴责', '维护', '不公平', '欺负人'],
-  安慰: ['难过', '丧', '悲观', '心累', '崩溃', '安慰', '心情不好', '压力大'],
-  开心: ['开心', '高兴', '好耶', '快乐', '笑死', '太好了'],
-}
+export const DEFAULT_TOPIC_KEYWORDS = TAG_KEYWORDS
 
 function pickKeywords(meta, tag) {
   const custom = Array.isArray(meta.keywords) ? meta.keywords : typeof meta.keywords === 'string' ? meta.keywords.split(/[,，\s]+/) : []

@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto'
 import { readManifest, saveSticker, updateSticker } from './stickerLibrary.js'
 import { DEFAULT_TOPIC_KEYWORDS } from './stickers.js'
 import { unsafeText } from './stickerSafety.js'
+import { TAG_IDS, classifyByKeywords } from './stickerTags.js'
 
 const MAX_BYTES = 2 * 1024 * 1024
-const TAGS = Object.keys(DEFAULT_TOPIC_KEYWORDS)
+const TAGS = TAG_IDS
 const json = (raw) => { try { return JSON.parse(/\{[\s\S]*\}/.exec(String(raw || ''))?.[0] || '') } catch { return null } }
 const PERSONA_ASK = `只输出JSON：{"isSticker":true/false,"safe":true/false,"fitsPersona":true/false,"text":"图中文字","tag":"标签","keywords":["关键词"],"desc":"一句用法"}。露骨、性暗示、裸露、血腥、暴力、违法、侮辱性内容一律 safe=false。`
 
@@ -69,7 +70,7 @@ export function createStickerLearner({ config, logger, visionLLM, onebot, dataDi
           [part], { maxTokens: 400, temperature: 0.2 },
         ))
         if (first?.isSticker !== true || first?.fitsPersona !== true) { logger?.info?.(`[表情包学习] 跳过：${first?.isSticker !== true ? '不是表情包' : '不符合人设'}`); continue }
-        const tag = TAGS.includes(String(first.tag)) ? String(first.tag) : '卖萌'
+        const tag = TAGS.includes(String(first.tag)) ? String(first.tag) : (classifyByKeywords([first.text, first.desc, ...(Array.isArray(first.keywords) ? first.keywords : [])].filter(Boolean).join(' ')) || '其他')
         const keywords = (Array.isArray(first.keywords) ? first.keywords : String(first.keywords || '').split(/[,，\s]+/)).map((s) => String(s).trim()).filter(Boolean).slice(0, 12)
         const name = `${tag}_${loaded.hash.slice(0, 8)}${extOf(loaded.mime)}`
         saveSticker({ dataDir, name, data: loaded.base64, tag, logger })
