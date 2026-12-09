@@ -360,6 +360,12 @@ export function loadConfig() {
     stickerLearnEnabled: String(env.STICKER_LEARN_ENABLED ?? '0').toLowerCase() !== '0' && String(env.STICKER_LEARN_ENABLED ?? '0').toLowerCase() !== 'false',
     stickerLearnGroups: new Set(String(env.STICKER_LEARN_GROUPS || '').split(',').map(s => Number(s.trim())).filter(Boolean)),
     stickerLearnPerHour: Math.max(0, Math.floor(num('STICKER_LEARN_PER_HOUR', 6))),
+    // 低频表情包清理：学来的、超过 N 天没被发过且使用次数不超过阈值的，移到 data/sticker-trash
+    stickerCleanupEnabled: String(env.STICKER_CLEANUP_ENABLED ?? '1').toLowerCase() !== '0',
+    stickerCleanupHour: Math.min(23, Math.max(0, Math.floor(num('STICKER_CLEANUP_HOUR', 4)))),
+    stickerCleanupAgeDays: Math.max(1, Math.floor(num('STICKER_CLEANUP_AGE_DAYS', 14))),
+    stickerCleanupMinUses: Math.max(0, Math.floor(num('STICKER_CLEANUP_MIN_USES', 0))),
+    stickerCleanupOnlyLearned: String(env.STICKER_CLEANUP_ONLY_LEARNED ?? '1').toLowerCase() !== '0',
     stickerLearnMinConfidence: Math.min(1, Math.max(0.5, num('STICKER_LEARN_MIN_CONFIDENCE', 0.8))),
     recallActionEnabled: String(env.RECALL_ACTION_ENABLED ?? '1').toLowerCase() !== '0',
     stickerWebSearchEnabled: String(env.STICKER_WEB_SEARCH ?? '0').toLowerCase() !== '0' && String(env.STICKER_WEB_SEARCH ?? '0').toLowerCase() !== 'false',

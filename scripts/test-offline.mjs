@@ -22,6 +22,7 @@ const scripts = [
   'test-content-boundary.mjs',
   'test-sticker-safety.mjs',
   'test-sticker-tags.mjs',
+  'test-sticker-cleanup.mjs',
   'test-blocked-bots.mjs',
   'test-recall.mjs',
   'test-poke-actions.mjs',

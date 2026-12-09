@@ -1,5 +1,12 @@
 # 更新日志
 
+## 2.34.7 — 2026-12-09
+
+- 新增表情包使用统计（data/sticker-usage.json）：每次随回复配图或单独发图都记一次（次数 + 最后使用时间）。
+- 新增低频清理：每天 STICKER_CLEANUP_HOUR（默认 4 点）后检查一次，把"学来的、超过 14 天没被发过、使用次数不超过阈值（默认 0）"的图移到 data/sticker-trash 并从 manifest 移除；手动上传的图默认不动。
+- 三处开关：STICKER_CLEANUP_ENABLED、STICKER_CLEANUP_AGE_DAYS、STICKER_CLEANUP_MIN_USES、STICKER_CLEANUP_ONLY_LEARNED；清理后自动刷新内存里的表情包库，不需要重启。
+- 新增回归 test-sticker-cleanup.mjs（只清学来的、不动手动上传和用过的、trash 可找回）。
+
 ## 2.34.6 — 2026-12-09
 
 - 表情包学习审核加严为两阶段：第一道只判"是不是聊天表情包 + 是否安全"（safe 必须明确为 true）；第二道独立判"是否符合人设"，明确拒绝真人照片/政治宗教/低俗性暗示/血腥暴力/辱骂攻击/广告截图/猥琐恶心七类，并要求模型给出置信度。

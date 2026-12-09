@@ -19,6 +19,8 @@ import { createRiskGuard } from './riskGuard.js'
 import { createDefenseGuard } from './defense.js'
 import { loadDefenseWords } from './defenseWords.js'
 import { loadStickers, stickerTagList } from './stickers.js'
+import { createStickerUsage } from './stickerUsage.js'
+import { planCleanup, applyCleanup } from './stickerCleanup.js'
 import { loadPokeReplies, createPokeReplier } from './pokeReplies.js'
 import { createLongMemory } from './longMemory.js'
 import { createCustomCommands } from './customCommands.js'
@@ -233,6 +235,7 @@ const recallIndex = config.recallEnabled
   : null
 // 表情包库（data/stickers/）：模型写 [表情:标签]，bot 换成图片发出去
 const stickerLibrary = config.stickerEnabled ? loadStickers(config.dataDir, logger) : []
+const stickerUsage = createStickerUsage({ file: path.join(config.dataDir, 'sticker-usage.json'), logger })
 if (config.stickerEnabled) {
   logger.info(stickerLibrary.length
     ? `表情包库：${stickerLibrary.length} 张（标签：${stickerTagList(stickerLibrary).join('、')}）｜冷却 ${Math.round(config.stickerCooldownMs / 1000)}s、每小时 ≤${config.stickerMaxPerHour} 张`
@@ -323,7 +326,37 @@ const runtimeStats = {
 const riskGuard = createRiskGuard({ config, logger })
 const defenseWords = loadDefenseWords(config.dataDir, { fallbackAliases: config.defenseAliases, logger })
 const defenseGuard = config.defenseEnabled ? createDefenseGuard({ dataDir: config.dataDir, config, words: defenseWords, logger }) : null
-const bot = createBot({ config, logger, onebot, llm, visionLLM, imageCache: sharedImageCache, memory, buildSystemPrompt: systemPrompt, dailySummary, dailyPing, webSearch, recall: recallIndex?.recall, stickers: stickerLibrary, riskGuard, defense: defenseGuard, pokeReplier, targetWatch, replyLog, rateLimiter, chatSettings, runtimeStats, customCommands, commandCenter, longMemory })
+const bot = createBot({ config, logger, onebot, llm, visionLLM, imageCache: sharedImageCache, memory, buildSystemPrompt: systemPrompt, dailySummary, dailyPing, webSearch, recall: recallIndex?.recall, stickers: stickerLibrary, riskGuard, defense: defenseGuard, pokeReplier, targetWatch, replyLog, rateLimiter, chatSettings, runtimeStats, customCommands, commandCenter, longMemory, onStickerSent: (s) => stickerUsage.note(s.name, s.tag) })
+
+// 低频表情包清理：每天 cleanupHour 后检查一次，学来的、久未使用且次数不超阈值的移入 trash
+if (config.stickerCleanupEnabled) {
+  const stateFile = path.join(config.dataDir, 'sticker-cleanup-state.json')
+  const manifestFile = path.join(config.dataDir, 'stickers', 'manifest.json')
+  const runCleanup = () => {
+    try {
+      const today = new Date().toISOString().slice(0, 10)
+      let st = {}
+      try { st = JSON.parse(readFileSync(stateFile, 'utf8')) } catch { /* 首次运行 */ }
+      if (st.lastDate === today || new Date().getHours() < config.stickerCleanupHour) return
+      if (!existsSync(manifestFile)) return
+      const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'))
+      const names = planCleanup({
+        dataDir: config.dataDir, manifest, usage: stickerUsage.stats(),
+        minUses: config.stickerCleanupMinUses, minAgeDays: config.stickerCleanupAgeDays,
+        onlyLearned: config.stickerCleanupOnlyLearned,
+      })
+      if (names.length) applyCleanup({ dataDir: config.dataDir, logger, names, manifestFile })
+      writeFileSync(stateFile, JSON.stringify({ lastDate: today, at: Date.now(), removed: names.length }, null, 2), 'utf8')
+      const next = config.stickerEnabled ? loadStickers(config.dataDir, logger) : []
+      stickerLibrary.length = 0
+      stickerLibrary.push(...next)
+      logger.info(`[表情包清理] 完成：移除 ${names.length} 张，剩余 ${stickerLibrary.length} 张`)
+    } catch (err) { logger.warn(`[表情包清理] 失败：${err.message}`) }
+  }
+  runCleanup()
+  const cleanupTimer = setInterval(runCleanup, 30 * 60 * 1000)
+  cleanupTimer.unref?.()
+}
 
 // 本地控制台：机器人自己托管界面，用 Edge/Chrome 的 app 模式窗口打开就像一个桌面应用
 let adminServer = null

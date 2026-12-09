@@ -340,7 +340,7 @@ export function buildFocusNote(history, content, quoted) {
   return parts.join('')
 }
 
-export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: sharedImageCache, memory, buildSystemPrompt, dailySummary, dailyPing, webSearch, recall, stickers = [], riskGuard = null, defense = null, pokeReplier, targetWatch, replyLog, rateLimiter, chatSettings, runtimeStats, customCommands, commandCenter, longMemory, rand = Math.random }) {
+export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: sharedImageCache, memory, buildSystemPrompt, dailySummary, dailyPing, webSearch, recall, stickers = [], riskGuard = null, defense = null, pokeReplier, targetWatch, replyLog, rateLimiter, chatSettings, runtimeStats, customCommands, commandCenter, longMemory, onStickerSent = null, rand = Math.random }) {
   const imageCache = sharedImageCache ?? (config.dataDir && config.visionCacheEnabled !== false ? createImageCache({
     dir: path.join(config.dataDir, 'image-cache'),
     maxBytes: config.visionCacheMaxBytes,
@@ -1327,6 +1327,7 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
               if (cq) {
                 await onebot.sendGroup(groupId, cq)
                 stickerScheduler.remember(key, pick.item)
+                try { onStickerSent?.({ name: pick.item.name, tag: pick.tag, standalone: true }) } catch {}
                 logger.info(`[表情包] 单独发送：${pick.tag} → ${pick.item.name}（话题 ${pick.score.toFixed(1)}）`)
               }
             } catch (err) {
@@ -1684,6 +1685,7 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
                 history.push(now)
                 stickerLog.set(key, history)
                 stickerScheduler.remember(key, sticker, now)
+                try { onStickerSent?.({ name: sticker.name, tag: sticker.tag, standalone: false }) } catch {}
                 logger.info(`[表情包] ${sticker.tag} → ${sticker.name}`)
               } catch (err) {
                 logger.warn(`表情包发送失败：${err.message}`)
