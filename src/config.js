@@ -360,6 +360,7 @@ export function loadConfig() {
     stickerLearnEnabled: String(env.STICKER_LEARN_ENABLED ?? '0').toLowerCase() !== '0' && String(env.STICKER_LEARN_ENABLED ?? '0').toLowerCase() !== 'false',
     stickerLearnGroups: new Set(String(env.STICKER_LEARN_GROUPS || '').split(',').map(s => Number(s.trim())).filter(Boolean)),
     stickerLearnPerHour: Math.max(0, Math.floor(num('STICKER_LEARN_PER_HOUR', 6))),
+    stickerLearnMinConfidence: Math.min(1, Math.max(0.5, num('STICKER_LEARN_MIN_CONFIDENCE', 0.8))),
     recallActionEnabled: String(env.RECALL_ACTION_ENABLED ?? '1').toLowerCase() !== '0',
     stickerWebSearchEnabled: String(env.STICKER_WEB_SEARCH ?? '0').toLowerCase() !== '0' && String(env.STICKER_WEB_SEARCH ?? '0').toLowerCase() !== 'false',
     stickerSearchProvider: env.STICKER_SEARCH_PROVIDER || 'baidu',
