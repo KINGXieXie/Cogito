@@ -27,6 +27,7 @@ import { applyMentions } from './mentions.js'
 import { shouldDopeyJoke, dopeyHint } from './dopeyJoke.js'
 import { checkAnswer, tooSimilar } from './replyCheck.js'
 import { createThreadTracker } from './threadSummary.js'
+import { cardHint } from './characterCards.js'
 import { createPokeActions } from './pokeActions.js'
 import { createStickerLearner } from './stickerLearn.js'
 import { canRecall } from './recallAction.js'
@@ -340,7 +341,7 @@ export function buildFocusNote(history, content, quoted) {
   return parts.join('')
 }
 
-export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: sharedImageCache, memory, buildSystemPrompt, dailySummary, dailyPing, webSearch, recall, stickers = [], riskGuard = null, defense = null, pokeReplier, targetWatch, replyLog, rateLimiter, chatSettings, runtimeStats, customCommands, commandCenter, longMemory, onStickerSent = null, rand = Math.random }) {
+export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: sharedImageCache, memory, buildSystemPrompt, dailySummary, dailyPing, webSearch, recall, stickers = [], riskGuard = null, defense = null, pokeReplier, targetWatch, replyLog, rateLimiter, chatSettings, runtimeStats, customCommands, commandCenter, longMemory, characterCards = {}, onStickerSent = null, rand = Math.random }) {
   const imageCache = sharedImageCache ?? (config.dataDir && config.visionCacheEnabled !== false ? createImageCache({
     dir: path.join(config.dataDir, 'image-cache'),
     maxBytes: config.visionCacheMaxBytes,
@@ -377,7 +378,8 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
     logger,
   })
   const lastProactive = new Map() // 白名单群主动搭话冷却：groupId -> 上次时间戳
-  const lastReplyText = new Map() // 会话 -> { text, at }：复读检测用
+  const lastReplyText = new Map()
+  const lastCardReply = new Map() // 人物卡开放对话冷却：会话 key -> 时间戳 // 会话 -> { text, at }：复读检测用
   const pokeActions = createPokeActions({ onebot, config, logger })
   const stickerLearner = createStickerLearner({ config, logger, visionLLM, onebot, dataDir: config.dataDir })
   const webStickerCache = new Map() // 同一句索图 24 小时内复用，避免重复搜索/下载
@@ -1225,6 +1227,10 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
 
       const senderName = evt.sender?.card || evt.sender?.nickname || String(evt.user_id)
       const key = isPrivate ? `p${evt.user_id}` : `g${groupId}`
+      const characterCard = (() => {
+        const c = characterCards?.[String(evt.user_id)]
+        return c?.enabled ? c : null
+      })()
 
       // 语气分级：数一下这个会话里每个人说过几次（判断熟不熟），再看当下情绪
       let seenCount = 0
@@ -1238,6 +1244,17 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
       const emotion = config.toneTiersEnabled ? detectEmotion(parsed.text) : ''
 
       let decision = decideReply({ isPrivate, atBot: parsed.atBot, replyToBot, groupId, config, lastProactive, chatSettings, chatKey: key })
+      // 人物卡：给指定 QQ 在指定群开放普通对话（不受白名单主动搭话概率限制），带冷却
+      if (characterCard && !isPrivate && !decision.reply && /^g/.test(key)) {
+        const groups = characterCard.replyInGroups || []
+        const allowedGroup = !groups.length || groups.includes(Number(groupId))
+        const quiet = config.quietHoursBlockAll !== false && isQuietHour(chatSettings?.get?.(key)?.quietHours ?? config.quietHours)
+        const last = lastCardReply.get(key) || 0
+        if (allowedGroup && !quiet && Date.now() - last >= (characterCard.replyCooldownMs || 45000)) {
+          lastCardReply.set(key, Date.now())
+          decision = { reply: true, reason: '人物卡开放对话' }
+        }
+      }
 
       // 书籍/文学话题：没被@也可能主动接一句（有冷却和概率，只限白名单群）
       // 注意：只在"单纯没触发回复"时接管；静音群、安静时段、会话关闭一律不越权。
@@ -1347,9 +1364,10 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
       // 即时上下文：普通闲聊取最近 HISTORY_LIMIT 条；被@/引用/私聊给更长的窗口，
       // 并且不是"简单取最近 N 条"，而是优先保留同话题相关消息（contextSelect）。
       const stored = memory.get(key)
-      const historyLimit = Math.max(4, directReply
+      const cardHistoryLimit = characterCard?.historyLimit || 0
+      const historyLimit = Math.max(4, cardHistoryLimit || (directReply
         ? (config.historyLimitDirect || config.historyLimit || 40)
-        : (config.historyLimit || 20))
+        : (config.historyLimit || 20)))
       const history = stored.length > historyLimit
         ? selectHistory(stored, { limit: historyLimit, text: parsed.text, speaker: senderName, now: Date.now() })
         : stored.slice(-historyLimit)
@@ -1418,6 +1436,7 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
         customPart +
         currentMessageHint(evt) +
         buildFocusNote(baseHistory, content, quoted) +
+        (characterCard ? cardHint(characterCard) : '') +
         (config.threadSummaryEnabled ? threadTracker.summary(key) : '') +
         (config.toneTiersEnabled ? toneHint({ tier, emotion, ownerName: config.ownerName, ownerTerm: config.exclusiveNickname }) : '') +
         conversationRules(config) +

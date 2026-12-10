@@ -23,6 +23,7 @@ const scripts = [
   'test-sticker-safety.mjs',
   'test-sticker-tags.mjs',
   'test-sticker-cleanup.mjs',
+  'test-character-cards.mjs',
   'test-blocked-bots.mjs',
   'test-recall.mjs',
   'test-poke-actions.mjs',
