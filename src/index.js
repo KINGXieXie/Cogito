@@ -24,6 +24,8 @@ import { planCleanup, applyCleanup } from './stickerCleanup.js'
 import { loadPokeReplies, createPokeReplier } from './pokeReplies.js'
 import { createLongMemory } from './longMemory.js'
 import { loadCharacterCards } from './characterCards.js'
+import { saveCharacterCards } from './characterCards.js'
+import { collectCardRecords, summarizeCard } from './characterCardSummary.js'
 import { createCustomCommands } from './customCommands.js'
 import { createCommandCenter } from './commandCenter.js'
 import { createCustomCommandSchedule } from './customCommandSchedule.js'
@@ -213,7 +215,8 @@ const memoryLLM = new DeepSeekClient({
   // 整理摘要时这笔钱纯属浪费。deepseek.js 会把它转成 thinking:{type:'disabled'}。
   enableThinking: false, logger, label: '长期记忆模型', usageMeter,
 })
-const characterCards = loadCharacterCards(path.join(config.dataDir, 'character-cards.json'), logger)
+const characterCardsFile = path.join(config.dataDir, 'character-cards.json')
+const characterCards = loadCharacterCards(characterCardsFile, logger)
 const longMemory = createLongMemory({
   file: path.join(config.dataDir, 'long-memory.json'),
   logger,
@@ -330,6 +333,26 @@ const riskGuard = createRiskGuard({ config, logger })
 const defenseWords = loadDefenseWords(config.dataDir, { fallbackAliases: config.defenseAliases, logger })
 const defenseGuard = config.defenseEnabled ? createDefenseGuard({ dataDir: config.dataDir, config, words: defenseWords, logger }) : null
 const bot = createBot({ config, logger, onebot, llm, visionLLM, imageCache: sharedImageCache, memory, buildSystemPrompt: systemPrompt, dailySummary, dailyPing, webSearch, recall: recallIndex?.recall, stickers: stickerLibrary, riskGuard, defense: defenseGuard, pokeReplier, targetWatch, replyLog, rateLimiter, chatSettings, runtimeStats, customCommands, commandCenter, longMemory, characterCards, onStickerSent: (s) => stickerUsage.note(s.name, s.tag) })
+
+// 人物卡自动总结：从这个人最近的对话（私聊 + 指定群）提炼画像，每 3 小时最多一次
+const updateCharacterCards = async () => {
+  try {
+    let changed = false
+    for (const [id, card] of Object.entries(characterCards)) {
+      if (!card?.enabled) continue
+      const records = collectCardRecords({ memory, userId: id, groupIds: card.replyInGroups })
+      if (records.length < 8) continue
+      const auto = await summarizeCard({ llm, records, old: card })
+      if (!auto) continue
+      card.auto = auto
+      changed = true
+      logger.info(`[人物卡] 已更新 ${id}：${String(auto.summary).slice(0, 50)}`)
+    }
+    if (changed) saveCharacterCards(characterCardsFile, characterCards)
+  } catch (err) { logger.warn(`[人物卡] 自动总结失败：${err.message}`) }
+}
+setTimeout(updateCharacterCards, 3 * 60 * 1000).unref?.()
+setInterval(updateCharacterCards, 3 * 3600 * 1000).unref?.()
 
 // 低频表情包清理：每天 cleanupHour 后检查一次，学来的、久未使用且次数不超阈值的移入 trash
 if (config.stickerCleanupEnabled) {
