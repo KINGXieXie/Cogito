@@ -341,7 +341,7 @@ const updateCharacterCards = async () => {
     for (const [id, card] of Object.entries(characterCards)) {
       if (!card?.enabled) continue
       const records = collectCardRecords({ memory, userId: id, groupIds: card.replyInGroups })
-      if (records.length < 8) continue
+      if (records.length < 30) continue // 记录太少不覆盖历史回填的好卡片
       const auto = await summarizeCard({ llm, records, old: card })
       if (!auto) continue
       card.auto = auto

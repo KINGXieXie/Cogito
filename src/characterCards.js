@@ -27,7 +27,9 @@ export function loadCharacterCards(file, logger) {
         replyInGroups: Array.isArray(card.replyInGroups) ? card.replyInGroups.map(Number).filter(Boolean) : [],
         historyLimit: Math.max(4, Math.min(200, Number(card.historyLimit) || 0)),
         longMemoryMaxChars: Math.max(500, Math.min(20000, Number(card.longMemoryMaxChars) || 0)),
-        replyCooldownMs: Math.max(0, Number(card.replyCooldownMs) || 45000),
+        replyCooldownMs: Math.max(60000, Number(card.replyCooldownMs) || 180000),
+        replyRate: Math.min(1, Math.max(0, Number.isFinite(Number(card.replyRate)) ? Number(card.replyRate) : 0.3)),
+        replyMaxPerHour: Math.max(1, Math.min(60, Number(card.replyMaxPerHour) || 4)),
         auto,
       }
     }

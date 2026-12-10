@@ -20,6 +20,8 @@ try {
   const cards = loadCharacterCards(file, logger)
   assert.equal(Object.keys(cards).length, 2)
   assert.equal(cards['534106614'].historyLimit, 80)
+  assert.equal(typeof cards['534106614'].replyRate, 'number')
+  assert.ok(cards['534106614'].replyMaxPerHour >= 1)
 
   const card = cardFor(cards, 534106614)
   assert.ok(card, '启用的卡应返回')

@@ -379,7 +379,8 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
   })
   const lastProactive = new Map() // 白名单群主动搭话冷却：groupId -> 上次时间戳
   const lastReplyText = new Map()
-  const lastCardReply = new Map() // 人物卡开放对话冷却：会话 key -> 时间戳 // 会话 -> { text, at }：复读检测用
+  const lastCardReply = new Map()
+  const lastCardReplies = new Map() // 人物卡最近 1 小时回复时间戳 // 人物卡开放对话冷却：会话 key -> 时间戳 // 会话 -> { text, at }：复读检测用
   const pokeActions = createPokeActions({ onebot, config, logger })
   const stickerLearner = createStickerLearner({ config, logger, visionLLM, onebot, dataDir: config.dataDir })
   const webStickerCache = new Map() // 同一句索图 24 小时内复用，避免重复搜索/下载
@@ -1244,14 +1245,21 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
       const emotion = config.toneTiersEnabled ? detectEmotion(parsed.text) : ''
 
       let decision = decideReply({ isPrivate, atBot: parsed.atBot, replyToBot, groupId, config, lastProactive, chatSettings, chatKey: key })
-      // 人物卡：给指定 QQ 在指定群开放普通对话（不受白名单主动搭话概率限制），带冷却
+      // 人物卡：给指定 QQ 在指定群开放普通对话，但受概率、冷却、每小时上限共同限制
       if (characterCard && !isPrivate && !decision.reply && /^g/.test(key)) {
         const groups = characterCard.replyInGroups || []
         const allowedGroup = !groups.length || groups.includes(Number(groupId))
         const quiet = config.quietHoursBlockAll !== false && isQuietHour(chatSettings?.get?.(key)?.quietHours ?? config.quietHours)
+        const now = Date.now()
         const last = lastCardReply.get(key) || 0
-        if (allowedGroup && !quiet && Date.now() - last >= (characterCard.replyCooldownMs || 45000)) {
-          lastCardReply.set(key, Date.now())
+        const recent = (lastCardReplies.get(key) || []).filter((t) => t > now - 3600000)
+        if (allowedGroup && !quiet
+          && now - last >= (characterCard.replyCooldownMs || 180000)
+          && recent.length < (characterCard.replyMaxPerHour || 4)
+          && rand() < (characterCard.replyRate ?? 0.3)) {
+          lastCardReply.set(key, now)
+          recent.push(now)
+          lastCardReplies.set(key, recent)
           decision = { reply: true, reason: '人物卡开放对话' }
         }
       }
