@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from 'node:fs'
 export function loadCharacterCards(file, logger) {
   try {
     if (!existsSync(file)) return {}
-    const raw = JSON.parse(readFileSync(file, 'utf8'))
+    const raw = JSON.parse(String(readFileSync(file, 'utf8')).replace(/^\\uFEFF/, ''))
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
     const out = {}
     for (const [id, card] of Object.entries(raw)) {
