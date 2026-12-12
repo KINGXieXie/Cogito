@@ -28,6 +28,7 @@ import { shouldDopeyJoke, dopeyHint } from './dopeyJoke.js'
 import { checkAnswer, tooSimilar } from './replyCheck.js'
 import { createThreadTracker } from './threadSummary.js'
 import { cardHint } from './characterCards.js'
+import { normalizeOutgoingText } from './textNormalize.js'
 import { createPokeActions } from './pokeActions.js'
 import { createStickerLearner } from './stickerLearn.js'
 import { canRecall } from './recallAction.js'
@@ -506,6 +507,7 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
 
   async function sendTo(evt, text) {
     if (!replyStillCurrent(onebot, evt)) return
+    text = normalizeOutgoingText(text)
     // 把模型写的 [表情:微笑] 转成 QQ 真实表情的 CQ 码
     const outgoing = renderFacesToCq(text)
     for (const piece of splitLongMessage(outgoing)) {
@@ -535,7 +537,7 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
         }, rand)
       }
       if (!canSend() || !replyStillCurrent(onebot, evt, { latestOnly: evt.message_type !== 'private' && !directReply })) break
-      const cleanLine = stripInternalReplyMetadata(lines[i])
+      const cleanLine = normalizeOutgoingText(stripInternalReplyMetadata(lines[i]))
       if (!cleanLine) continue
       const outgoing = renderFacesToCq(cleanLine)
       for (const piece of splitLongMessage(outgoing)) {

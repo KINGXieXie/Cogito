@@ -25,6 +25,7 @@ const scripts = [
   'test-sticker-cleanup.mjs',
   'test-character-cards.mjs',
   'test-character-card-summary.mjs',
+  'test-text-normalize.mjs',
   'test-blocked-bots.mjs',
   'test-recall.mjs',
   'test-poke-actions.mjs',
