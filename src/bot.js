@@ -505,8 +505,21 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
     }
   }
 
+  /** 图片必须走消息段，绝不能当长文本塞进 sendTo（会被 splitLongMessage 切碎成 base64 字面量） */
+  async function sendImage(evt, dataUrl) {
+    const b64 = String(dataUrl || '').split(',')[1] || String(dataUrl || '')
+    if (!b64) return null
+    const segment = { type: 'image', data: { file: `base64://${b64}` } }
+    const receipt = evt.message_type === 'private'
+      ? await onebot.sendPrivate(evt.user_id, [segment])
+      : await onebot.sendGroup(evt.group_id, [segment])
+    if (receipt) quotedMessages.rememberSent(evt, receipt, '[图片]')
+    return receipt
+  }
   async function sendTo(evt, text) {
     if (!replyStillCurrent(onebot, evt)) return
+    const cqImage = /^\[CQ:image,file=base64:([^\]]+)\]$/.exec(String(text).trim())
+    if (cqImage) return sendImage(evt, cqImage[1])
     text = normalizeOutgoingText(text)
     // 把模型写的 [表情:微笑] 转成 QQ 真实表情的 CQ 码
     const outgoing = renderFacesToCq(text)
@@ -994,7 +1007,7 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
         if (hit && Date.now() - hit.at < 24 * 3600_000) {
           const cachedB64 = String(hit.image?.dataUrl || '').split(',')[1]
           if (cachedB64) {
-            await sendTo(evt, `[CQ:image,file=base64://${cachedB64}]`)
+            await sendImage(evt, `data:image/png;base64,${cachedB64}`)
             logger.info('[表情包] 联网找图命中 24 小时缓存')
             return
           }
@@ -1017,7 +1030,7 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
               webStickerCache.set(cacheKey, { image: img, at: Date.now() })
               if (webStickerCache.size > 200) webStickerCache.delete(webStickerCache.keys().next().value)
             }
-            await sendTo(evt, `[CQ:image,file=base64://${b64}]`)
+            await sendImage(evt, `data:image/png;base64,${b64}`)
             logger.info('[表情包] 联网找图已发送')
             return
           }
