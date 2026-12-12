@@ -162,6 +162,16 @@ export function splitLongMessage(text, size = 1800) {
       if (cut < size * 0.5) cut = size
       else cut += 1
     }
+    // 绝不在 CQ 码中间下刀（base64 图片被切开就会变成一长串字面量发到群里）
+    const cqOpen = rest.lastIndexOf('[CQ:', cut)
+    if (cqOpen >= 0) {
+      const cqClose = rest.indexOf(']', cqOpen)
+      if (cqClose >= cut) {
+        if (cqOpen === 0) { parts.push(rest.trim()); rest = ''; break }
+        cut = cqOpen
+      }
+    }
+    if (cut <= 0) { parts.push(rest.trim()); rest = ''; break }
     parts.push(rest.slice(0, cut).trim())
     rest = rest.slice(cut).trimStart()
   }
@@ -505,14 +515,17 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
     }
   }
 
+  /** 把 [CQ:image,file=base64://...] 转成图片消息段；不是图片就退化成文本段 */
+  function cqImageSegment(cq) {
+    const m = /^\[CQ:image,file=base64:([^\]]+)\]$/.exec(String(cq || '').trim())
+    return m ? { type: 'image', data: { file: `base64://${m[1]}` } } : { type: 'text', data: { text: String(cq || '') } }
+  }
   /** 图片必须走消息段，绝不能当长文本塞进 sendTo（会被 splitLongMessage 切碎成 base64 字面量） */
   async function sendImage(evt, dataUrl) {
     const b64 = String(dataUrl || '').split(',')[1] || String(dataUrl || '')
     if (!b64) return null
     const segment = { type: 'image', data: { file: `base64://${b64}` } }
-    const receipt = evt.message_type === 'private'
-      ? await onebot.sendPrivate(evt.user_id, [segment])
-      : await onebot.sendGroup(evt.group_id, [segment])
+    const receipt = await deliver(evt, [segment])
     if (receipt) quotedMessages.rememberSent(evt, receipt, '[图片]')
     return receipt
   }
@@ -1365,7 +1378,7 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
             try {
               const cq = stickerCq(pick.item.file)
               if (cq) {
-                await onebot.sendGroup(groupId, cq)
+                await deliver(evt, [cqImageSegment(cq)])
                 stickerScheduler.remember(key, pick.item)
                 try { onStickerSent?.({ name: pick.item.name, tag: pick.tag, standalone: true }) } catch {}
                 logger.info(`[表情包] 单独发送：${pick.tag} → ${pick.item.name}（话题 ${pick.score.toFixed(1)}）`)
@@ -1721,7 +1734,7 @@ export function createBot({ config, logger, onebot, llm, visionLLM, imageCache: 
             await typingDelay({ min: 300, max: 900 })
             if (canContinue()) {
               try {
-                const receipt = await deliver(evt, cq)
+                const receipt = await deliver(evt, [cqImageSegment(cq)])
                 if (!receipt) throw Error('风控暂停中，表情包未发送')
                 quotedMessages.rememberSent(evt, receipt, '')
                 history.push(now)
