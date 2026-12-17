@@ -205,7 +205,8 @@ export class DeepSeekClient {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${this.apiKey}`,
           },
-          body: JSON.stringify(body),
+          // 去掉落单的 UTF-16 代理项（聊天记录/表情截断处常出），否则 DeepSeek 解析请求体时会报 unexpected end of hex escape
+          body: JSON.stringify(body, (k, v) => (typeof v === 'string' ? v.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '') : v)),
           signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
         })
         if (!res.ok) {
